@@ -17,7 +17,7 @@
   main { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; padding: 12px 16px; overflow-x: auto; }
   #screen { flex: none; margin: 0; font-size: 14px; line-height: 1.15; white-space: pre; }
   #side { flex: 1 1 300px; min-width: 0; margin: 0; font-size: 14px; line-height: 1.2;
-          white-space: pre-wrap; overflow-wrap: anywhere; }
+          white-space: pre; overflow-x: auto; }   /* long lines run off the edge on purpose, scroll to read */
   #screen:empty, #side:empty { display: none; }
   .time-frozen #screen { filter: saturate(0.75); }
 
@@ -288,7 +288,7 @@ function renderPad(s) {
 }
 
 // The map is 93 columns wide, wider than a phone, so its font shrinks until it fits. Story text has its own panel
-// that wraps, so a long line never zooms the map out; only the death and win screens change the width.
+// that scrolls sideways, so a long line never zooms the map out; only the death and win screens change the width.
 const SIDE_COLUMNS = 56;     // wide enough for the ascii banners in the story text
 const GAP = 16;
 let charWidth = 0.6;         // width of a monospace glyph in em, measured below
