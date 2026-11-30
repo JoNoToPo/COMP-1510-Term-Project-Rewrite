@@ -13,8 +13,25 @@
   #status span { margin-right: 18px; }
   #mode.rewrite { color: var(--warn); font-weight: bold; }
   #hint { color: var(--dim); font-size: 13px; }
-  main { padding: 12px 16px; overflow-x: auto; }
-  #screen { margin: 0; font-size: 14px; line-height: 1.15; white-space: pre; }
+  /* The map and the story text sit side by side when there's room and stack (map first) when there isn't. */
+  main { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; padding: 12px 16px; overflow-x: auto; }
+  #screen { flex: none; margin: 0; font-size: 14px; line-height: 1.15; white-space: pre; }
+  #side { flex: 1 1 300px; min-width: 0; margin: 0; font-size: 14px; line-height: 1.2;
+          white-space: pre; overflow-x: auto; }   /* long lines run off the edge on purpose, scroll to read */
+  #screen:empty, #side:empty { display: none; }
+  /* Phones: the map follows the player instead of shrinking, and story text wraps instead of scrolling sideways. */
+  body.narrow main { padding: 8px; gap: 10px; }
+  body.narrow #side, body.narrow #screen.wrap { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: visible; }
+  body.narrow #screen.wrap { flex: 1 1 100%; min-width: 0; }
+  /* The professor's rambling is one enormous line, so it scrolls past on its own line like a ticker. */
+  #side .ticker { display: block; overflow: hidden; white-space: pre; overflow-wrap: normal; }
+  #side .ticker > span { display: inline-block; animation: ticker linear infinite; }
+  #side .ticker:hover > span, #side .ticker:active > span { animation-play-state: paused; }
+  @keyframes ticker { 0%, 4% { transform: translateX(0); } 96%, 100% { transform: translateX(var(--distance, 0)); } }
+  @media (prefers-reduced-motion: reduce) {
+    #side .ticker { overflow-x: auto; }
+    #side .ticker > span { animation: none; }
+  }
   .time-frozen #screen { filter: saturate(0.75); }
 
   /* Arcade-style touch controls: a d-pad on the left, action buttons on the right. */
@@ -72,7 +89,7 @@
   <div id="status">Loading Python…</div>
   <div id="hint">Hold w/a/s/d to move (time only flows while you move) · r then a direction rewrites · h help</div>
 </header>
-<main><pre id="screen"></pre></main>
+<main><pre id="screen"></pre><pre id="side"></pre></main>
 <div id="pad" aria-label="Touch controls">
   <div id="dpad">
     <div class="dir" data-key="w" data-arrow="⇡"><span>W</span></div>
@@ -100,6 +117,7 @@ const FG = {30: "#0c0c0c", 31: "#c50f1f", 32: "#13a10e", 33: "#c19c00", 34: "#00
             96: "#61d6d6", 97: "#f2f2f2"};
 
 const screen = document.getElementById("screen");
+const side = document.getElementById("side");
 const statusBar = document.getElementById("status");
 let game, state, files;
 let savedTimeline = null;
@@ -110,32 +128,65 @@ function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Convert the terminal colour codes produced by text.input_color into HTML spans.
-function ansiToHtml(text) {
-  let html = "", fg = null, bg = null;
+// Convert the terminal colour codes produced by text.input_color into HTML spans. Pass the same colours object to
+// convert a text piece by piece while keeping a colour that runs on from the previous piece.
+function ansiToHtml(text, colours = {fg: null, bg: null}) {
+  let html = "";
   for (const part of text.split(/\x1b\[(\d+)m/).entries()) {
     const [index, chunk] = part;
     if (index % 2 === 1) {
       const code = Number(chunk);
-      if (code === 0) { fg = null; bg = null; }
-      else if (FG[code]) fg = FG[code];
-      else if (FG[code - 10]) bg = FG[code - 10];
+      if (code === 0) { colours.fg = null; colours.bg = null; }
+      else if (FG[code]) colours.fg = FG[code];
+      else if (FG[code - 10]) colours.bg = FG[code - 10];
       continue;
     }
     if (!chunk) continue;
-    const style = (fg ? `color:${fg};` : "") + (bg ? `background:${bg};` : "");
+    const style = (colours.fg ? `color:${colours.fg};` : "") + (colours.bg ? `background:${colours.bg};` : "");
     html += style ? `<span style="${style}">${escapeHtml(chunk)}</span>` : escapeHtml(chunk);
   }
   return html;
 }
 
+const TICKER_COLUMNS = 200;  // longer story lines (only the professor's rambling) scroll by instead of wrapping
+const TICKER_SPEED = 12;     // characters per second, a comfortable reading pace at any font size
+let shownSide = null;
+
+// The story text only changes now and then, so it is only rebuilt when it does. Rebuilding it every tick would
+// restart the ticker.
+function renderSide() {
+  const text = state.get("side");
+  if (text === shownSide) return false;
+  shownSide = text;
+  const colours = {fg: null, bg: null};
+  side.innerHTML = text.split("\n").map((line) => {
+    const html = ansiToHtml(line, colours);
+    if (line.replace(/\x1b\[\d+m/g, "").length <= TICKER_COLUMNS) return html + "\n";
+    return `<span class="ticker"><span>${html}</span></span>`;
+  }).join("");
+  return true;
+}
+
+// Each ticker scrolls exactly far enough to show the end of its line, pausing a moment at both ends.
+function startTickers() {
+  for (const ticker of side.querySelectorAll(".ticker")) {
+    const line = ticker.firstElementChild;
+    const distance = Math.max(0, line.scrollWidth - ticker.clientWidth);
+    const pixelsPerSecond = TICKER_SPEED * charWidth * parseFloat(getComputedStyle(side).fontSize);
+    line.style.setProperty("--distance", `-${distance}px`);
+    line.style.animationDuration = `${(distance / pixelsPerSecond / 0.92).toFixed(1)}s`;   // 92% of it moves
+  }
+}
+
 function render() {
   screen.innerHTML = ansiToHtml(state.get("screen"));
+  const sideChanged = renderSide();
   const s = game.status(state).toJs({dict_converter: Object.fromEntries});
   const moving = held.length > 0;
   document.body.classList.toggle("time-frozen", !moving);
   renderPad(s);
-  fitScreen(false);
+  fitScreen();
+  if (sideChanged) startTickers();
   if (s.phase !== "playing") {
     statusBar.textContent = `${s.name} · Level ${s.level}`;
     return;
@@ -281,19 +332,69 @@ function renderPad(s) {
   document.getElementById("btn-start").classList.toggle("ready", !playing);
 }
 
-// The game screen is wider than a phone, so shrink the font until it fits (never below a readable minimum).
-let fittedColumns = 0;
-function fitScreen(force) {
-  if (!document.body.classList.contains("touch")) return;
-  const columns = Math.max(...screen.textContent.split("\n").map((line) => line.length));
-  if (!force && columns === fittedColumns) return;
-  fittedColumns = columns;
-  const available = screen.parentElement.clientWidth - 32;
-  const charWidth = 0.6;   // monospace glyphs are about 0.6em wide
-  const size = Math.max(5, Math.min(14, available / (columns * charWidth)));
-  screen.style.fontSize = size + "px";
+// Wide screens show the whole 93 column map next to the story text, sharing one font size like the terminal.
+// Phones are too narrow for that to be readable, so there the map shows a window around the player at a readable
+// size and the story text wraps underneath it.
+const MAP_COLUMNS = 93;      // 31 cells of 3 characters
+const SIDE_COLUMNS = 104;    // the widest ordinary story line; only the professor's rambling runs past it
+const ART_COLUMNS = 56;      // the level banners, the widest story lines that must not wrap
+const END_COLUMNS = 74;      // the GAME OVER art on the death screen
+const MIN_MAP_FONT = 12;     // smallest map font that still reads on a phone
+const GAP = 16;
+let charWidth = 0.6;         // width of a monospace glyph in em, measured below
+
+function measureCharWidth() {
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;font:100px Consolas,'Courier New',monospace";
+  probe.textContent = "0".repeat(10);
+  document.body.append(probe);
+  charWidth = probe.getBoundingClientRect().width / 1000 || 0.6;
+  probe.remove();
 }
-window.addEventListener("resize", () => fitScreen(true));
+
+function fitScreen() {
+  const main = screen.parentElement;
+  const clamp = (size, low, high = 14) => Math.max(low, Math.min(high, size));
+  const fit = (space, cols) => Math.floor(space / (cols * charWidth) * 10) / 10;
+  const inner = () => {
+    const style = getComputedStyle(main);
+    return main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  };
+  // Side by side if both still read at 8px, otherwise the text goes under the map.
+  const narrow = main.clientWidth - 32 - GAP < (MAP_COLUMNS + SIDE_COLUMNS) * charWidth * 8;
+  document.body.classList.toggle("narrow", narrow);
+  const width = inner();
+  const playing = state.get("phase") === "playing";
+  screen.classList.toggle("wrap", narrow && !playing);
+
+  let view = [0, 0];
+  if (!narrow) {
+    const size = clamp(fit(width - GAP, MAP_COLUMNS + SIDE_COLUMNS), 5);
+    screen.style.fontSize = side.style.fontSize = size + "px";
+  } else {
+    side.style.fontSize = clamp(fit(width, ART_COLUMNS), 8, 15) + "px";
+    if (!playing) {
+      screen.style.fontSize = clamp(fit(width, END_COLUMNS), 7) + "px";
+    } else if (fit(width, MAP_COLUMNS) >= MIN_MAP_FONT) {
+      screen.style.fontSize = clamp(fit(width, MAP_COLUMNS), MIN_MAP_FONT) + "px";
+    } else {
+      // Fit as many cells across as read at MIN_MAP_FONT, then as many rows as fit above the touch controls.
+      const cells = clamp(Math.floor(width / (3 * charWidth * MIN_MAP_FONT)), 5, 31);
+      const size = clamp(fit(width, cells * 3), MIN_MAP_FONT, 20);
+      const controls = document.body.classList.contains("touch") ? pad.offsetHeight : 0;
+      const space = window.innerHeight - main.offsetTop - controls - 16;
+      const rows = clamp(Math.floor(space / (size * 1.15)), 5, 31);
+      screen.style.fontSize = size + "px";
+      view = [rows, cells];
+    }
+  }
+  if (game.set_view(state, view[0], view[1])) screen.innerHTML = ansiToHtml(state.get("screen"));
+}
+window.addEventListener("resize", () => {
+  if (!state) return;
+  render();
+  startTickers();
+});
 
 window.addEventListener("blur", () => { held = []; setTouchDirection(null); });
 
@@ -308,6 +409,7 @@ async function main() {
   files = pyodide.FS;
   restoreTimeline();
   game = pyodide.pyimport("web_game");
+  measureCharWidth();
   state = game.new_game();
   step(null);
   restartClock();
