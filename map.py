@@ -138,14 +138,16 @@ def level_start_display(input_text: str):
     return output
 
 
-def map_art(map_key: dict, character: dict):
+def map_art(map_key: dict, character: dict, rows=range(31), columns=range(32)):
     """
     Produces ascii art of the map based on the value of each position in the map dictionary
 
     :param map_key: a dictionary of non-zero length containing two integer coordinates in a tuple for each key and
     an integer or string as the value
     :param character: the dictionary containing the player character's stats
-    :precondition: two dictionaries
+    :param rows: the rows of the map to draw, all of them by default
+    :param columns: the columns of the map to draw, all of them and the text column by default
+    :precondition: two dictionaries and optionally two ranges
     :postcondition: a string
     :return: ascii art contained in a string with everything in the map and the level text displayed in the
     correct places
@@ -154,8 +156,8 @@ def map_art(map_key: dict, character: dict):
     wall = ["   ", cycle(["/|/", "\\|\\"]), cycle(["_|_", "__|", "___", "|__"]), "   "]
     colors = ["RED", "GREEN", "YELLOW", "BLUE", "MAGENTA", "CYAN", "BRIGHT_RED",
               "BRIGHT_GREEN", "BRIGHT_YELLOW", "BRIGHT_BLUE", "BRIGHT_MAGENTA", "BRIGHT_CYAN"]
-    for row in range(31):
-        for column in range(32):
+    for row in rows:
+        for column in columns:
             if not (row, column) in map_key.keys():
                 if character["level"] == 4:
                     output += input_color(wall[0], "WHITE", "WHITE")

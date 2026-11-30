@@ -44,7 +44,7 @@ def new_game():
             "time_machine": {"name": "Time Machine", "x_coordinate": 0, "y_coordinate": 0, "alive": True,
                              "symbol": input_color(" T ", "DARK_GRAY", "BRIGHT_BLUE")},
             "map": {}, "mobs": [], "level_text": "", "achieved_goal": True, "ticks": 0,
-            "rewrite_mode": False, "help": False, "screen": "", "side": ""}
+            "rewrite_mode": False, "help": False, "screen": "", "side": "", "view": None}
 
 
 def start_level(state: dict):
@@ -143,13 +143,44 @@ def draw(state: dict):
 
     :param state: the game state dictionary
     :precondition: a game state dictionary in the playing phase
-    :postcondition: the screen of the game state replaced with the current map and the side text replaced with the
-    level or help text, one line per '/'
+    :postcondition: the screen of the game state replaced with the current map, or the part of it around the player
+    if the page set a view, and the side text replaced with the level or help text, one line per '/'
     """
     side_text = HELP_TEXT if state["help"] else state["level_text"]
     blank_text_column = {(row, 31): "" for row in range(31)}
-    state["screen"] = map.map_art({**state["map"], **blank_text_column}, state["character"])
+    rows, columns = range(31), range(32)
+    if state["view"]:
+        height, width = state["view"]
+        character = state["character"]
+        top = min(max(character["y_coordinate"] - height // 2, 0), 31 - height)
+        left = min(max(character["x_coordinate"] - width // 2, 0), 31 - width)
+        rows, columns = range(top, top + height), range(left, left + width)
+    state["screen"] = map.map_art({**state["map"], **blank_text_column}, state["character"], rows, columns)
     state["side"] = map.level_start_display(side_text)
+
+
+def set_view(state: dict, height: int, width: int) -> bool:
+    """
+    Sets how much of the map the page has room to show around the player.
+
+    Phones are too narrow to show the whole map at a readable size, so the page shows a window that follows the player
+    instead.
+
+    :param state: the game state dictionary
+    :param height: the number of map rows to show, or 0 for the whole map
+    :param width: the number of map columns to show, or 0 for the whole map
+    :precondition: a game state dictionary and two integers from 0 to 31
+    :postcondition: the view of the game state changed and the map redrawn if the view changed while playing
+    :return: True if the screen was redrawn, False if not
+    """
+    view = (height, width) if height and width else None
+    if view == state["view"]:
+        return False
+    state["view"] = view
+    if state["phase"] == "playing":
+        draw(state)
+        return True
+    return False
 
 
 def tick(state: dict, key=None):
