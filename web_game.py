@@ -44,7 +44,7 @@ def new_game():
             "time_machine": {"name": "Time Machine", "x_coordinate": 0, "y_coordinate": 0, "alive": True,
                              "symbol": input_color(" T ", "DARK_GRAY", "BRIGHT_BLUE")},
             "map": {}, "mobs": [], "level_text": "", "achieved_goal": True, "ticks": 0,
-            "rewrite_mode": False, "help": False, "screen": ""}
+            "rewrite_mode": False, "help": False, "screen": "", "side": ""}
 
 
 def start_level(state: dict):
@@ -67,6 +67,7 @@ def start_level(state: dict):
             t.you_win()
         state["phase"] = "over"
         state["screen"] = output.getvalue() + "\n\n  Press space to play again."
+        state["side"] = ""
         return
     state["map"] = i.starting_map(start_room, 8, 4, character["level"] + 1)
     map.rewrite(state["map"], character["x_coordinate"], character["y_coordinate"], character["symbol"])
@@ -83,7 +84,8 @@ def start_level(state: dict):
     state["rewrite_mode"] = False
     state["ticks"] = 0
     state["phase"] = "intro"
-    state["screen"] = map.level_start_display(state["level_text"]) + "\n  Press space to play."
+    state["screen"] = ""
+    state["side"] = map.level_start_display(state["level_text"]) + "\n  Press space to play."
 
 
 def player_action(state: dict, key: str):
@@ -129,18 +131,25 @@ def world_step(state: dict):
     if not character["alive"]:
         state["phase"] = "over"
         state["screen"] = player.how_died(current_map, character) + "\n\n  Press space to play again."
+        state["side"] = ""
 
 
 def draw(state: dict):
     """
-    Renders the map with the side text.
+    Renders the map and, separately, the side text.
+
+    The terminal prints the text in the columns right of the map, but the page shows it in its own panel so a long
+    line of story text never makes the map shrink or wrap.
 
     :param state: the game state dictionary
     :precondition: a game state dictionary in the playing phase
-    :postcondition: the screen of the game state replaced with the current map
+    :postcondition: the screen of the game state replaced with the current map and the side text replaced with the
+    level or help text, one line per '/'
     """
     side_text = HELP_TEXT if state["help"] else state["level_text"]
-    state["screen"] = map.map_art(map.display_text_next_to_map(state["map"], side_text, 0), state["character"])
+    blank_text_column = {(row, 31): "" for row in range(31)}
+    state["screen"] = map.map_art({**state["map"], **blank_text_column}, state["character"])
+    state["side"] = map.level_start_display(side_text)
 
 
 def tick(state: dict, key=None):
