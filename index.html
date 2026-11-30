@@ -289,7 +289,7 @@ function renderPad(s) {
 
 // The map is 93 columns wide, wider than a phone, so its font shrinks until it fits. Story text has its own panel
 // that scrolls sideways, so a long line never zooms the map out; only the death and win screens change the width.
-const SIDE_COLUMNS = 56;     // wide enough for the ascii banners in the story text
+const SIDE_COLUMNS = 104;    // the widest ordinary story line; only the professor's rambling runs past it
 const GAP = 16;
 let charWidth = 0.6;         // width of a monospace glyph in em, measured below
 let fittedColumns = -1;
@@ -311,13 +311,12 @@ function fitScreen(force) {
   const style = getComputedStyle(main);
   const width = main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const clamp = (size, low) => Math.max(low, Math.min(14, size));
-  // Side by side if the map can stay readable next to the text, otherwise the text goes under the map.
-  const sideBySide = width - GAP - SIDE_COLUMNS * 9 * charWidth >= columns * 8 * charWidth;
-  const mapWidth = sideBySide ? width - GAP - SIDE_COLUMNS * 9 * charWidth : width;
-  const mapSize = clamp(Math.floor(mapWidth / (columns * charWidth) * 10) / 10, 5);
+  const fit = (space, cols) => Math.floor(space / (cols * charWidth) * 10) / 10;
+  // Side by side (sharing one font size, like the terminal) if both still read at 8px, otherwise text under the map.
+  const sideBySide = width - GAP >= (columns + SIDE_COLUMNS) * charWidth * 8;
+  const mapSize = clamp(sideBySide ? fit(width - GAP, columns + SIDE_COLUMNS) : fit(width, columns), 5);
   screen.style.fontSize = mapSize + "px";
-  const sideWidth = sideBySide ? width - GAP - columns * charWidth * mapSize : width;
-  side.style.fontSize = clamp(Math.floor(sideWidth / (SIDE_COLUMNS * charWidth) * 10) / 10, 9) + "px";
+  side.style.fontSize = (sideBySide ? mapSize : clamp(fit(width, SIDE_COLUMNS), 5)) + "px";
 }
 window.addEventListener("resize", () => fitScreen(true));
 
