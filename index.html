@@ -346,6 +346,9 @@ for (const button of document.querySelectorAll("#buttons button")) {
   }
 }
 pad.addEventListener("contextmenu", (event) => event.preventDefault());
+// Some phone browsers (Safari on iPhone especially) ignore touch-action on buttons and still double-tap zoom.
+// That zoom is decided when the finger lifts, and the controls already acted on the press, so cancel the lift.
+pad.addEventListener("touchend", (event) => event.preventDefault(), {passive: false});
 
 // R and H latch down while their mode is on, and the d-pad changes look while a rewrite is armed.
 function renderPad(s) {
