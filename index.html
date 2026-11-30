@@ -16,6 +16,54 @@
   main { padding: 12px 16px; overflow-x: auto; }
   #screen { margin: 0; font-size: 14px; line-height: 1.15; white-space: pre; }
   .time-frozen #screen { filter: saturate(0.75); }
+
+  /* Arcade-style touch controls: a d-pad on the left, action buttons on the right. */
+  #pad { display: none; }
+  body.touch #pad {
+    display: flex; justify-content: space-between; align-items: center; gap: 16px;
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(#0c0c0c00, #0c0c0c 30%); touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  body.touch { padding-bottom: 200px; }
+  body.touch #hint { display: none; }
+  #dpad { position: relative; width: 168px; height: 168px; flex: none; touch-action: none; }
+  #dpad .dir {
+    position: absolute; width: 56px; height: 56px; display: grid; place-items: center;
+    font: bold 20px Consolas, "Courier New", monospace; color: var(--fg); background: #1c1c1c;
+    border: 2px solid #3a3a3a; border-radius: 10px; box-shadow: 0 4px 0 #000;
+    transition: transform 40ms, box-shadow 40ms, background 120ms, border-color 120ms, color 120ms;
+  }
+  #dpad .dir[data-key="w"] { left: 56px; top: 0; }
+  #dpad .dir[data-key="a"] { left: 0; top: 56px; }
+  #dpad .dir[data-key="s"] { left: 56px; top: 112px; }
+  #dpad .dir[data-key="d"] { left: 112px; top: 56px; }
+  #dpad .hub { position: absolute; left: 62px; top: 62px; width: 44px; height: 44px; border-radius: 50%;
+               background: #141414; border: 2px solid #2a2a2a; }
+  #dpad .dir.down { transform: translateY(4px); box-shadow: 0 0 0 #000; background: #2a3550; border-color: var(--accent); }
+  /* Rewrite armed: the d-pad turns into "rewrite" arrows so the next press is clearly a rewrite, not a step. */
+  #dpad.rewrite .dir { color: var(--warn); background: #2a0f12; border: 2px dashed var(--warn);
+                       box-shadow: 0 4px 0 #000, 0 0 12px #e7485666; }
+  #dpad.rewrite .dir span { display: none; }
+  #dpad.rewrite .dir::after { content: attr(data-arrow); }
+  #dpad.rewrite .hub { background: #2a0f12; border-color: var(--warn); }
+  #dpad.rewrite .dir.down { background: #5a1a20; }
+  #buttons { display: grid; grid-template-columns: repeat(2, 64px); gap: 14px; justify-items: center; }
+  #buttons button {
+    width: 64px; height: 64px; border-radius: 50%; border: 2px solid #3a3a3a; background: #1c1c1c;
+    color: var(--fg); font: bold 18px Consolas, "Courier New", monospace; box-shadow: 0 5px 0 #000;
+    touch-action: none; transition: transform 40ms, box-shadow 40ms, background 120ms;
+  }
+  #buttons button small { display: block; font-size: 9px; font-weight: normal; color: var(--dim); }
+  #buttons button.down, #buttons button.latched { transform: translateY(5px); box-shadow: 0 0 0 #000; }
+  #buttons #btn-r { background: #3a1015; border-color: #7a2a33; }
+  #buttons #btn-r.latched { background: var(--warn); border-color: #ff9aa3; color: #fff;
+                            box-shadow: 0 0 0 #000, 0 0 16px #e74856aa; }
+  #buttons #btn-r.latched small { color: #fff; }
+  #buttons #btn-h.latched { background: #2a3550; border-color: var(--accent); }
+  #buttons #btn-start { grid-column: span 2; width: 140px; height: 44px; border-radius: 22px; font-size: 14px; }
+  #buttons #btn-start.ready { border-color: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 5px 0 #000, 0 0 14px #3b78ffaa; } }
 </style>
 </head>
 <body>
@@ -25,6 +73,20 @@
   <div id="hint">Hold w/a/s/d to move (time only flows while you move) · r then a direction rewrites · h help</div>
 </header>
 <main><pre id="screen"></pre></main>
+<div id="pad" aria-label="Touch controls">
+  <div id="dpad">
+    <div class="dir" data-key="w" data-arrow="⇡"><span>W</span></div>
+    <div class="dir" data-key="a" data-arrow="⇠"><span>A</span></div>
+    <div class="hub"></div>
+    <div class="dir" data-key="s" data-arrow="⇣"><span>S</span></div>
+    <div class="dir" data-key="d" data-arrow="⇢"><span>D</span></div>
+  </div>
+  <div id="buttons">
+    <button id="btn-h" data-key="h">H<small>help</small></button>
+    <button id="btn-r" data-key="r">R<small>rewrite</small></button>
+    <button id="btn-start" data-key=" ">START</button>
+  </div>
+</div>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js"></script>
 <script>
@@ -72,6 +134,8 @@ function render() {
   const s = game.status(state).toJs({dict_converter: Object.fromEntries});
   const moving = held.length > 0;
   document.body.classList.toggle("time-frozen", !moving);
+  renderPad(s);
+  fitScreen(false);
   if (s.phase !== "playing") {
     statusBar.textContent = `${s.name} · Level ${s.level}`;
     return;
@@ -117,29 +181,121 @@ function restartClock() {
   timer = setInterval(onTick, TICK_MS);
 }
 
+// Shared by the keyboard and the touch controls.
+function pressDirection(key) {
+  const rewriting = state.get("rewrite_mode") && state.get("phase") === "playing";
+  // A rewrite is a single action, so holding the key afterwards should not start walking that way.
+  held = held.filter((k) => k !== key).concat(rewriting ? [] : [key]);
+  step(key);
+  restartClock();
+}
+
+function releaseDirection(key) {
+  held = held.filter((k) => k !== key);
+}
+
 document.addEventListener("keydown", (event) => {
   if (!state || event.ctrlKey || event.metaKey || event.altKey) return;
   const key = event.key.toLowerCase();
   if (DIRECTIONS.includes(key)) {
     event.preventDefault();
-    if (event.repeat) return;
-    const rewriting = state.get("rewrite_mode") && state.get("phase") === "playing";
-    // A rewrite is a single action, so holding the key afterwards should not start walking that way.
-    held = held.filter((k) => k !== key).concat(rewriting ? [] : [key]);
-    step(key);
-    restartClock();
+    if (!event.repeat) pressDirection(key);
   } else if (key === "r" || key === "h" || key === " ") {
     event.preventDefault();
     if (!event.repeat) step(key);
   }
 });
 
-document.addEventListener("keyup", (event) => {
-  const key = event.key.toLowerCase();
-  held = held.filter((k) => k !== key);
-});
+document.addEventListener("keyup", (event) => releaseDirection(event.key.toLowerCase()));
 
-window.addEventListener("blur", () => { held = []; });
+// ---- Touch controls ----
+const pad = document.getElementById("pad");
+const dpad = document.getElementById("dpad");
+const dirButtons = Object.fromEntries([...dpad.querySelectorAll(".dir")].map((el) => [el.dataset.key, el]));
+let touchDirection = null;   // direction the d-pad finger is on, like a joystick
+let dpadPointer = null;
+
+if (matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0) document.body.classList.add("touch");
+
+// The d-pad works like an arcade stick: the direction follows the finger as it slides around the pad.
+function dpadDirection(event) {
+  const box = dpad.getBoundingClientRect();
+  const dx = event.clientX - (box.left + box.width / 2);
+  const dy = event.clientY - (box.top + box.height / 2);
+  if (Math.hypot(dx, dy) < box.width * 0.12) return touchDirection;   // dead zone keeps the current direction
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? "d" : "a";
+  return dy > 0 ? "s" : "w";
+}
+
+function setTouchDirection(key) {
+  if (key === touchDirection) return;
+  if (touchDirection) {
+    dirButtons[touchDirection].classList.remove("down");
+    releaseDirection(touchDirection);
+  }
+  touchDirection = key;
+  if (key) {
+    dirButtons[key].classList.add("down");
+    pressDirection(key);
+  }
+}
+
+dpad.addEventListener("pointerdown", (event) => {
+  if (!state || dpadPointer !== null) return;
+  event.preventDefault();
+  dpadPointer = event.pointerId;
+  dpad.setPointerCapture(event.pointerId);
+  setTouchDirection(dpadDirection(event));
+});
+dpad.addEventListener("pointermove", (event) => {
+  if (event.pointerId === dpadPointer) setTouchDirection(dpadDirection(event));
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  dpad.addEventListener(type, (event) => {
+    if (event.pointerId !== dpadPointer) return;
+    dpadPointer = null;
+    setTouchDirection(null);
+  });
+}
+
+for (const button of document.querySelectorAll("#buttons button")) {
+  button.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    if (!state) return;
+    button.classList.add("down");
+    step(button.dataset.key);
+  });
+  for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
+    button.addEventListener(type, () => button.classList.remove("down"));
+  }
+}
+pad.addEventListener("contextmenu", (event) => event.preventDefault());
+
+// R and H latch down while their mode is on, and the d-pad changes look while a rewrite is armed.
+function renderPad(s) {
+  const playing = s.phase === "playing";
+  const rewriting = playing && s.rewrite_mode;
+  dpad.classList.toggle("rewrite", rewriting);
+  document.getElementById("btn-r").classList.toggle("latched", rewriting);
+  document.getElementById("btn-h").classList.toggle("latched", playing && s.help);
+  document.getElementById("btn-start").classList.toggle("ready", !playing);
+}
+
+// The game screen is wider than a phone, so shrink the font until it fits (never below a readable minimum).
+let fittedColumns = 0;
+function fitScreen(force) {
+  if (!document.body.classList.contains("touch")) return;
+  const columns = Math.max(...screen.textContent.split("\n").map((line) => line.length));
+  if (!force && columns === fittedColumns) return;
+  fittedColumns = columns;
+  const available = screen.parentElement.clientWidth - 32;
+  const charWidth = 0.6;   // monospace glyphs are about 0.6em wide
+  const size = Math.max(5, Math.min(14, available / (columns * charWidth)));
+  screen.style.fontSize = size + "px";
+}
+window.addEventListener("resize", () => fitScreen(true));
+
+window.addEventListener("blur", () => { held = []; setTouchDirection(null); });
 
 async function main() {
   const pyodide = await loadPyodide();

@@ -18,6 +18,10 @@ then open http://localhost:8000. No enter key needed:
   terminal version. Press `r` again to cancel.
 - Press `h` for help, and space to start a level or play again.
 
+On a phone or tablet, arcade-style touch controls appear at the bottom of the screen: a d-pad for `w`/`a`/`s`/`d`
+(slide your finger around it like a joystick) and buttons for `R`, `H` and `START`. While a rewrite is armed the `R`
+button stays pressed in and the d-pad turns red with rewrite arrows. Landscape gives the map the most room.
+
 # Rewriting history
 
 What you do carries over to your next playthrough, and every change can be undone by changing history again:
